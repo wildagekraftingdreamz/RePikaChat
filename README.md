@@ -226,3 +226,15 @@ node scripts/smoke-test.mjs        # against a running instance on port 7719
 ```
 
 MIT licensed. Replika is a product of Luka, Inc.; this project is independent.
+
+
+## Fresh clone setup
+
+Requires the Rust toolchain ([rustup](https://rustup.rs)).
+
+```bash
+cargo build --release
+cargo run --release
+```
+
+On Windows, `start.bat` builds a release binary if needed and opens http://127.0.0.1:7719 (or `REPIKACHAT_PORT`). Optional environment variables are listed in `.env.example` and in **Local models** above.
