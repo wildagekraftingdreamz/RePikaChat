@@ -80,7 +80,7 @@ pub fn endpoints() -> Vec<Endpoint> {
         Endpoint { method: "POST", path: "/api/history/clear", summary: "Clear the transcript, keeping memories, persona and model settings.", token: true },
         Endpoint { method: "POST", path: "/api/reset", summary: "Erase memories and history, keeping model settings.", token: true },
         Endpoint { method: "POST", path: "/api/quit", summary: "Stop this RePikaChat process.", token: true },
-        Endpoint { method: "GET", path: "/healthz", summary: "Liveness and engine status as JSON.", token: false },
+        Endpoint { method: "GET", path: "/healthz", summary: "Liveness, engine status, app name and bound port. Also at /api/health.", token: false },
     ]
 }
 
@@ -631,7 +631,9 @@ mod tests {
 
     #[test]
     fn openapi_covers_every_endpoint() {
-        let spec = openapi("http://127.0.0.1:7719");
+        // A non-default origin proves the spec follows the bound port rather
+        // than assuming the documented default.
+        let spec = openapi("http://127.0.0.1:18080");
         let paths = spec["paths"].as_object().unwrap();
         assert!(paths.contains_key("/api/chat"));
         assert!(paths.contains_key("/api/memory/{id}"));
@@ -653,8 +655,8 @@ mod tests {
 
     #[test]
     fn security_txt_has_a_future_expiry() {
-        let text = security_txt("http://127.0.0.1:7719");
+        let text = security_txt("http://127.0.0.1:18080");
         assert!(text.contains("Expires: 20"));
-        assert!(text.contains("Canonical: http://127.0.0.1:7719/security.txt"));
+        assert!(text.contains("Canonical: http://127.0.0.1:18080/security.txt"));
     }
 }

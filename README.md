@@ -165,7 +165,7 @@ Machine-readable companions, all actually served:
 | `/llms.txt` | text/plain |
 | `/security.txt`, `/.well-known/security.txt` | RFC 9116-style |
 | `/robots.txt` | text/plain |
-| `/healthz` | JSON health |
+| `/healthz`, `/api/health` | JSON health (one handler: app name, bound port, engine) |
 | `/docs/README.md` | this document as Markdown |
 
 ## API
@@ -222,7 +222,7 @@ scripts/        smoke-test.mjs (end-to-end checks against a live instance)
 
 ```bash
 cargo test
-node scripts/smoke-test.mjs        # against a running instance on port 7719
+node scripts/smoke-test.mjs        # honours REPIKACHAT_BASE / REPIKACHAT_PORT
 ```
 
 MIT licensed. Replika is a product of Luka, Inc.; this project is independent.

@@ -9,7 +9,9 @@
  * (REPIKACHAT_PORT=7720 REPIKACHAT_DATA=... ) rather than your real memories.
  */
 
-const BASE = process.env.REPIKACHAT_BASE || 'http://127.0.0.1:7719';
+const BASE =
+  process.env.REPIKACHAT_BASE ||
+  `http://127.0.0.1:${process.env.REPIKACHAT_PORT || '7719'}`;
 
 let passed = 0;
 let failed = 0;

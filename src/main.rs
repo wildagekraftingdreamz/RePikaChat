@@ -43,6 +43,7 @@ struct Ctx {
     token: String,
     origin: String,
     started_ms: u64,
+    port: u16,
 }
 
 struct Options {
@@ -128,12 +129,17 @@ MODEL
     );
 }
 
+/// REPIKACHAT_PORT beats the default; an unparseable value falls back to 7719
+/// instead of refusing to start. `--port` still overrides both.
+fn initial_port(env_value: Option<&str>) -> u16 {
+    env_value
+        .and_then(|value| value.trim().parse::<u16>().ok())
+        .unwrap_or(7719)
+}
+
 fn parse_cli() -> Result<Cli, String> {
     let mut args = std::env::args().skip(1);
-    let env_port = std::env::var("REPIKACHAT_PORT")
-        .ok()
-        .and_then(|p| p.parse::<u16>().ok());
-    let mut port = env_port.unwrap_or(7719);
+    let mut port = initial_port(std::env::var("REPIKACHAT_PORT").ok().as_deref());
     let mut open_browser = std::env::var("REPIKACHAT_NO_OPEN").is_err();
 
     while let Some(arg) = args.next() {
@@ -180,10 +186,29 @@ async fn run(opts: Options) {
     let brain = view.brain;
     let app: App = Arc::new(Mutex::new(store));
 
+    let addr = SocketAddr::from(([127, 0, 0, 1], opts.port));
+    let listener = match tokio::net::TcpListener::bind(addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!(
+                "Could not bind {addr}: {e}\nIs RePikaChat already running on port {}?",
+                opts.port
+            );
+            std::process::exit(1);
+        }
+    };
+
+    // The socket actually bound, not the number requested: REPIKACHAT_PORT,
+    // --port and an ephemeral port all have to agree in the health body.
+    let bound_port = listener
+        .local_addr()
+        .map(|address| address.port())
+        .unwrap_or(opts.port);
     let ctx = Ctx {
         token: make_token(),
-        origin: format!("http://127.0.0.1:{}", opts.port),
+        origin: format!("http://127.0.0.1:{bound_port}"),
         started_ms: now_ms(),
+        port: bound_port,
     };
 
     let router = Router::new()
@@ -194,6 +219,7 @@ async fn run(opts: Options) {
         .route("/profile", get(profile_page))
         .route("/profile.css", get(profile_css))
         .route("/healthz", get(healthz))
+        .route("/api/health", get(healthz))
         .route("/robots.txt", get(robots))
         .route("/llms.txt", get(llms))
         .route("/security.txt", get(security))
@@ -216,18 +242,6 @@ async fn run(opts: Options) {
         .route("/api/quit", post(api_quit))
         .with_state(app)
         .layer(Extension(ctx.clone()));
-
-    let addr = SocketAddr::from(([127, 0, 0, 1], opts.port));
-    let listener = match tokio::net::TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!(
-                "Could not bind {addr}: {e}\nIs RePikaChat already running on port {}?",
-                opts.port
-            );
-            std::process::exit(1);
-        }
-    };
 
     println!();
     println!("  RePikaChat {VERSION} - a local AI companion");
@@ -340,18 +354,40 @@ async fn docs_readme() -> Response {
     no_store(README_MD, "text/markdown; charset=utf-8")
 }
 
+/// The health body, built by a pure function so the contract can be tested
+/// without binding a socket or adding a test-only dependency.
+fn health_json(
+    port: u16,
+    uptime_ms: u64,
+    engine: &str,
+    model: &str,
+    memories: u64,
+    messages: u64,
+) -> serde_json::Value {
+    json!({
+        "status": "ok",
+        "app": "RePikaChat",
+        "port": port,
+        "version": VERSION,
+        "uptime_ms": uptime_ms,
+        "engine": engine,
+        "model": model,
+        "memories": memories,
+        "messages": messages,
+    })
+}
+
 async fn healthz(State(app): State<App>, Extension(ctx): Extension<Ctx>) -> Json<serde_json::Value> {
     let s = app.lock().await;
     let brain = crate::llm::brain_view(&s.studio.settings);
-    Json(json!({
-        "status": "ok",
-        "version": VERSION,
-        "uptime_ms": now_ms().saturating_sub(ctx.started_ms),
-        "engine": if brain.active { "model" } else { "built-in" },
-        "model": brain.model,
-        "memories": s.studio.memories.len(),
-        "messages": s.studio.messages,
-    }))
+    Json(health_json(
+        ctx.port,
+        now_ms().saturating_sub(ctx.started_ms),
+        if brain.active { "model" } else { "built-in" },
+        &brain.model,
+        s.studio.memories.len() as u64,
+        s.studio.messages as u64,
+    ))
 }
 
 async fn robots() -> Response {
@@ -932,5 +968,22 @@ mod tests {
     fn a_bad_engine_name_is_rejected() {
         let current = ModelSettings::default();
         assert!(validated_settings(settings("gpt-in-the-cloud"), &current).is_err());
+    }
+
+    #[test]
+    fn the_health_body_names_the_app_and_the_bound_port() {
+        let body = health_json(18_080, 1_500, "built-in", "none", 4, 9);
+        assert_eq!(body["status"], "ok");
+        assert_eq!(body["app"], "RePikaChat");
+        assert_eq!(body["port"], 18_080);
+        assert_eq!(body["memories"], 4);
+    }
+
+    #[test]
+    fn repikachat_port_beats_the_default_and_junk_falls_back() {
+        assert_eq!(initial_port(Some("9123")), 9123);
+        assert_eq!(initial_port(Some(" 9124 ")), 9124);
+        assert_eq!(initial_port(Some("not-a-port")), 7719);
+        assert_eq!(initial_port(None), 7719);
     }
 }
